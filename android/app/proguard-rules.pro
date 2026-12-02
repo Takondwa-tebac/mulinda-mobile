@@ -26,6 +26,12 @@
 # Flutter's optional Play Core (deferred components) is not used.
 -dontwarn com.google.android.play.core.**
 
+# Firebase and ML Kit find their components by class name (ComponentDiscovery)
+# and create them through the no-argument constructor. R8 removed those
+# constructors, so Crashlytics and ML Kit text recognition failed to start
+# ("Could not instantiate ...Registrar").
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+
 # ML Kit text recognition: only the Latin recognizer is bundled; the plugin
 # references the other scripts' option classes, which are not on the classpath.
 -dontwarn com.google.mlkit.vision.text.chinese.**

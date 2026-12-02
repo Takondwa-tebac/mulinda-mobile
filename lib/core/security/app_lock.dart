@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/auth/providers/auth_controller.dart';
+import '../router/app_router.dart';
 import 'biometric_service.dart';
 
 /// Wraps the app to enforce a biometric lock: locks on cold start (when a
@@ -83,8 +84,16 @@ class _AppLockState extends ConsumerState<AppLock> with WidgetsBindingObserver {
     if (!await _bio.isAvailable() || !await _bio.hasEnrolledBiometrics()) return;
     if (!mounted) return;
 
+    // AppLock sits above the router's Navigator (MaterialApp.router builder),
+    // so its own context has no Navigator to show a dialog on: use the router's.
+    final navContext = ref.read(routerProvider).routerDelegate.navigatorKey.currentContext;
+    if (navContext == null) {
+      _promptedThisSession = false; // not ready yet; offer again next time
+      return;
+    }
+
     final enable = await showDialog<bool>(
-      context: context,
+      context: navContext,
       builder: (c) => AlertDialog(
         title: Text('security.enableTitle'.tr()),
         content: Text('security.enableBody'.tr()),
