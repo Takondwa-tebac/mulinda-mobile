@@ -32,6 +32,7 @@ import 'features/capture/data/sms_outbox.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_mode_controller.dart';
 import 'features/auth/providers/auth_controller.dart';
+import 'features/insights/data/insights_repository.dart';
 import 'features/referral/data/referral_capture.dart';
 import 'features/home_widget/today_widget_sync.dart';
 import 'firebase_options.dart';
@@ -48,8 +49,11 @@ Future<void> main() async {
           : DefaultFirebaseOptions.currentPlatform,
     );
     _reportCrashes();
-  } catch (_) {
-    // Firebase not configured for this platform (e.g. desktop dev): skip.
+  } catch (e) {
+    // Expected only where Firebase is not configured (desktop dev). On a phone
+    // this means no push, crash reports or on-device receipt scanning, as in
+    // 1.3.0 when R8 stripped Crashlytics; see android/app/proguard-rules.pro.
+    debugPrint('Firebase unavailable: $e');
   }
   await NotificationService.init();
   final prefs = await SharedPreferences.getInstance();
@@ -233,6 +237,9 @@ class _MulindaAppState extends ConsumerState<MulindaApp> with WidgetsBindingObse
       // Settings an admin changed meanwhile (screenshots, entitlements).
       if (ref.read(currentUserProvider) != null) {
         unawaited(ref.read(authControllerProvider.notifier).refresh());
+        // Notifications that arrived meanwhile (a push is not always delivered
+        // to the open app), so the Home bell's unread badge is current.
+        ref.invalidate(unreadInsightsCountProvider);
       }
     }
   }

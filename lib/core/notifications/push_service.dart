@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show TargetPlatform, debugPrint, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -65,20 +69,39 @@ class PushService {
   /// Ask to show notifications. Best-effort; a no-op once answered.
   Future<void> requestPermission() async {
     try {
-      await FirebaseMessaging.instance.requestPermission();
-    } catch (_) {}
+      await FirebaseMessaging.instance.requestPermission().timeout(_firebaseTimeout);
+    } catch (e, s) {
+      _report(e, s, 'requestPermission');
+    }
   }
 
   /// Register this device's FCM token with the backend. Call when authenticated.
   /// On a restored session the notification permission is asked here; right
   /// after a sign in it waits until the first-run journey has shown the user
-  /// their money (see FirstImportScreen).
+  /// their money (see FirstImportScreen). It runs again each time the profile
+  /// loads (app start and every return to the app), so a failure is retried.
   Future<void> registerToken(WidgetRef ref) async {
     if (!ref.read(firstRunProvider).started) await requestPermission();
     try {
-      final token = await FirebaseMessaging.instance.getToken();
+      final token = await FirebaseMessaging.instance.getToken().timeout(_firebaseTimeout);
       if (token != null) await _registerToken(ref, token);
-    } catch (_) {}
+    } catch (e, s) {
+      _report(e, s, 'getToken');
+    }
+  }
+
+  static const _firebaseTimeout = Duration(seconds: 30);
+
+  /// Push failing must never break the app, but it must not be silent either:
+  /// in 1.3.0 every Android install stopped registering and nothing showed it.
+  /// Logged, and sent to Crashlytics as a non-fatal report.
+  static void _report(Object error, StackTrace stack, String step) {
+    debugPrint('push: $step failed: $error');
+    try {
+      unawaited(FirebaseCrashlytics.instance.recordError(error, stack, reason: 'push: $step', fatal: false));
+    } catch (_) {
+      // Firebase itself is unavailable; the log line above is all there is.
+    }
   }
 
   /// Invalidate this device's FCM token on sign-out so pushes meant for the
@@ -99,7 +122,14 @@ class PushService {
         'token': token,
         'platform': defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
       });
-    } catch (_) {}
+    } on DioException catch (e, s) {
+      // No connection, or signed out when a token refresh fires (401): both
+      // expected, and the next profile load registers again. Report the rest.
+      final status = e.response?.statusCode;
+      if (status != null && status != 401) _report(e, s, 'register (HTTP $status)');
+    } catch (e, s) {
+      _report(e, s, 'register');
+    }
   }
 
   /// Invalidate the appropriate Riverpod provider so the UI refreshes
