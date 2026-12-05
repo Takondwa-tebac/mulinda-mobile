@@ -19,6 +19,7 @@ import 'package:mulinda_mobile/features/plan/data/plan_models.dart';
 import 'package:mulinda_mobile/features/plan/data/plan_repository.dart';
 import 'package:mulinda_mobile/features/plan/screens/plan_screen.dart';
 import 'package:mulinda_mobile/features/profile/screens/profile_screen.dart';
+import 'package:mulinda_mobile/features/referral/data/referral_repository.dart';
 import 'package:mulinda_mobile/features/stories/data/stories_repository.dart';
 import 'package:mulinda_mobile/features/stories/data/story_visibility.dart';
 
@@ -141,6 +142,7 @@ Future<void> _pump(WidgetTester tester, Widget screen) async {
         homeMonthStoryProvider.overrideWith((ref) async => null),
         yearStoryStatusProvider.overrideWith((ref) async => null),
         myStoriesProvider.overrideWith((ref) async => const MyStories()),
+        referralEnabledProvider.overrideWith((ref) => true),
         ...analyticsOverrides(),
       ],
       child: MaterialApp(theme: AppTheme.light, home: screen),

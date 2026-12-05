@@ -10,6 +10,7 @@ import '../../../core/security/screenshot_protection.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../auth/data/user.dart';
+import '../../referral/data/referral_repository.dart';
 import '../../subscription/widgets/subscription_status_tile.dart';
 import '../../auth/providers/auth_controller.dart';
 import '../widgets/offline_sync_section.dart';
@@ -140,12 +141,13 @@ class ProfileScreen extends ConsumerWidget {
             title: 'subscription.title'.tr(),
             children: [
               const SubscriptionStatusTile(),
-              _Row(
-                icon: Icons.card_giftcard_outlined,
-                title: 'referral.entryTitle'.tr(),
-                subtitle: 'referral.entrySub'.tr(),
-                onTap: () => context.push(Routes.referral),
-              ),
+              if (ref.watch(referralEnabledProvider))
+                _Row(
+                  icon: Icons.card_giftcard_outlined,
+                  title: 'referral.entryTitle'.tr(),
+                  subtitle: 'referral.entrySub'.tr(),
+                  onTap: () => context.push(Routes.referral),
+                ),
             ],
           ),
 

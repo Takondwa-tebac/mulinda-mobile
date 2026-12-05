@@ -1,9 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mulinda_mobile/core/device/device_id.dart';
+import 'package:mulinda_mobile/core/network/api_exception.dart';
+import 'package:mulinda_mobile/core/storage/token_storage.dart';
 import 'package:mulinda_mobile/features/auth/data/auth_repository.dart';
 import 'package:mulinda_mobile/features/auth/data/user.dart';
 import 'package:mulinda_mobile/features/auth/providers/auth_controller.dart';
@@ -213,6 +218,49 @@ void main() {
         isNot(contains('referral_code')),
       );
     });
+
+    test('sign-up sends the phone id as device_id only when there is one', () {
+      final body = AuthRepository.registerBody(phoneNumber: '+265881', email: 'a@b.mw', password: 'x', deviceId: 'abc');
+      expect(body['device_id'], 'abc');
+      for (final id in [null, '']) {
+        expect(
+          AuthRepository.registerBody(phoneNumber: '+265881', email: 'a@b.mw', password: 'x', deviceId: id),
+          isNot(contains('device_id')),
+        );
+      }
+    });
+
+    test('reading the device id never blocks sign-in, the invite claim or the trial', () async {
+      expect(await DeviceId.read(), isNull); // no Android or iOS in tests
+      final sent = <String, Map<String, dynamic>>{};
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              sent[options.path] = (options.data as Map).cast<String, dynamic>();
+              handler.reject(DioException(requestOptions: options, type: DioExceptionType.connectionError));
+            },
+          ),
+        );
+      Future<String?> broken() async => throw StateError('no id');
+      Future<String?> known() async => 'abc';
+
+      final auth = AuthRepository(dio, TokenStorage(const FlutterSecureStorage()), deviceId: broken);
+      await expectLater(auth.googleToken('t'), throwsA(isA<ApiException>()));
+      expect(sent['/v1/auth/google/token'], {'access_token': 't'});
+
+      final withId = AuthRepository(dio, TokenStorage(const FlutterSecureStorage()), deviceId: known);
+      await expectLater(
+        withId.register(phoneNumber: '+265881', email: 'a@b.mw', password: 'x'),
+        throwsA(isA<ApiException>()),
+      );
+      expect(sent['/v1/auth/register']?['device_id'], 'abc');
+
+      await expectLater(ReferralRepository(dio, deviceId: broken).claim('CHSM27'), throwsA(isA<ApiException>()));
+      expect(sent['/v1/referral/claim'], {'code': 'CHSM27'});
+      await expectLater(ReferralRepository(dio, deviceId: known).claim('CHSM27'), throwsA(isA<ApiException>()));
+      expect(sent['/v1/referral/claim'], {'code': 'CHSM27', 'device_id': 'abc'});
+    });
   });
 
   group('referral screen', () {
@@ -230,6 +278,35 @@ void main() {
       expect(info.waiting, 1);
       expect(info.shareMessage('ny'), 'Lowani');
       expect(info.shareMessage('fr'), 'Join me');
+    });
+
+    test('reads the reward terms, and an older server without them still works', () {
+      final full = ReferralInfo.fromJson({
+        'code': 'CHSM27',
+        'link': 'https://x/i/CHSM27',
+        'reward_days': 3,
+        'friend_days': 3,
+        'trial_days': 7,
+        'paid_bonus_days': 7,
+        'max_rewards': 5,
+        'enabled': true,
+        'week_price': {'minor_units': 150000, 'currency': 'MWK'},
+      });
+      expect(full.rewardDays, 3);
+      expect(full.friendTotalDays, 10);
+      expect(full.paidBonusDays, 7);
+      expect(full.maxRewards, 5);
+      expect(full.enabled, isTrue);
+
+      final old = ReferralInfo.fromJson({'code': 'CHSM27', 'link': 'https://x/i/CHSM27', 'reward_days': 7});
+      expect(old.friendTotalDays, isNull);
+      expect(old.paidBonusDays, isNull);
+      expect(old.maxRewards, isNull);
+      expect(old.enabled, isTrue, reason: 'missing means on');
+
+      for (final off in [false, 0, '0', 'false']) {
+        expect(ReferralInfo.fromJson({'code': 'C', 'link': 'l', 'enabled': off}).enabled, isFalse, reason: '$off');
+      }
     });
 
     test('without share_text the app falls back to its own invite copy', () {
@@ -276,6 +353,40 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('invites switched off: the screen says so and offers no share', (tester) async {
+      final off = ReferralInfo.fromJson({'code': 'CHSM27', 'link': 'https://x/i/CHSM27', 'enabled': false});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [referralInfoProvider.overrideWith((ref) async => off)],
+          child: const MaterialApp(home: ReferralScreen()),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('referral-paused')), findsOneWidget);
+      expect(find.byKey(const ValueKey('referral-share')), findsNothing);
+      expect(find.byKey(const ValueKey('referral-signed-up')), findsNothing);
+    });
+
+    test('the entry hides only once the API says invites are off', () async {
+      ProviderContainer host(ReferralInfo? info) => ProviderContainer(
+        overrides: [referralInfoProvider.overrideWith((ref) async => info ?? (throw StateError('offline')))],
+      );
+      for (final (info, shown) in [
+        (ReferralInfo.fromJson({'code': 'C', 'link': 'l', 'enabled': false}), false),
+        (ReferralInfo.fromJson({'code': 'C', 'link': 'l'}), true),
+        (null, true),
+      ]) {
+        final c = host(info);
+        addTearDown(c.dispose);
+        final sub = c.listen(referralEnabledProvider, (_, _) {});
+        expect(c.read(referralEnabledProvider), isTrue, reason: 'shown while loading');
+        await c.read(referralInfoProvider.future).then((_) {}, onError: (_) {});
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(referralEnabledProvider), shown);
+        sub.close();
+      }
+    });
   });
 
   test('every new key exists in English and Chichewa', () {

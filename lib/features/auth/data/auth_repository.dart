@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../core/device/device_id.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/storage/token_storage.dart';
@@ -11,10 +12,22 @@ import 'user.dart';
 
 /// Talks to the API's auth endpoints and persists the bearer token on success.
 class AuthRepository {
-  AuthRepository(this._dio, this._tokens);
+  AuthRepository(this._dio, this._tokens, {Future<String?> Function() deviceId = DeviceId.read}) : _deviceId = deviceId;
 
   final Dio _dio;
   final TokenStorage _tokens;
+
+  /// This phone's id for sign-up and sign-in (see [DeviceId]). Null when it
+  /// cannot be read; the request then goes without it.
+  final Future<String?> Function() _deviceId;
+
+  Future<String?> _readDeviceId() async {
+    try {
+      return await _deviceId();
+    } catch (_) {
+      return null;
+    }
+  }
 
   static const _userCacheKey = 'mulinda_cached_user';
   static const _secure = FlutterSecureStorage();
@@ -58,7 +71,7 @@ class AuthRepository {
     String? username,
     bool acceptedTerms = false,
     String? referralCode,
-  }) {
+  }) async {
     return _authRequest(
       '/v1/auth/register',
       registerBody(
@@ -68,6 +81,7 @@ class AuthRepository {
         username: username,
         acceptedTerms: acceptedTerms,
         referralCode: referralCode,
+        deviceId: await _readDeviceId(),
       ),
     );
   }
@@ -75,7 +89,8 @@ class AuthRepository {
   /// The sign-up request: only what the API requires (phone, email,
   /// password), plus the username when one was chosen and the Terms
   /// acceptance. Names and income are asked later, in context. A friend's
-  /// invite code, when one is waiting, rides along as `referral_code`.
+  /// invite code, when one is waiting, rides along as `referral_code`, and
+  /// this phone's id as `device_id` when it could be read.
   static Map<String, dynamic> registerBody({
     required String phoneNumber,
     required String email,
@@ -83,6 +98,7 @@ class AuthRepository {
     String? username,
     bool acceptedTerms = false,
     String? referralCode,
+    String? deviceId,
   }) {
     final name = username?.trim() ?? '';
     return {
@@ -92,13 +108,15 @@ class AuthRepository {
       if (name.isNotEmpty) 'username': name,
       if (acceptedTerms) 'accepted_terms': true,
       if (referralCode != null && referralCode.isNotEmpty) 'referral_code': referralCode,
+      ...DeviceId.field(deviceId),
     };
   }
 
-  Future<User> googleToken(String accessToken, {String? referralCode}) {
+  Future<User> googleToken(String accessToken, {String? referralCode}) async {
     return _authRequest('/v1/auth/google/token', {
       'access_token': accessToken,
       if (referralCode != null && referralCode.isNotEmpty) 'referral_code': referralCode,
+      ...DeviceId.field(await _readDeviceId()),
     });
   }
 
@@ -111,9 +129,10 @@ class AuthRepository {
     String? firstName,
     String? lastName,
     String? referralCode,
-  }) {
+  }) async {
     return _authRequest('/v1/auth/apple/token', {
       if (referralCode != null && referralCode.isNotEmpty) 'referral_code': referralCode,
+      ...DeviceId.field(await _readDeviceId()),
       'identity_token': identityToken,
       'nonce': nonce,
       // Lets the server keep Apple's token so it can revoke it on account deletion.

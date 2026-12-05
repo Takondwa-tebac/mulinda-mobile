@@ -125,6 +125,7 @@ void main() {
       expect(_to({'target': 'export'}), Routes.exports);
       expect(_to({'target': 'audit_export', 'target_id': 'e1'}), '${Routes.adminAudit}?export=e1');
       expect(_to({'target': 'subscription'}), Routes.subscription);
+      expect(_to({'target': 'referral'}), Routes.referral);
       expect(_to({'target': 'insight', 'target_id': 'n1'}), Routes.notificationDetailFor('n1'));
       expect(_to({'target': 'add_transaction'}), Routes.addTransaction);
       expect(destinationFor({'target': 'home'}).tab, isTrue);

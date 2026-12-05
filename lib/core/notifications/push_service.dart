@@ -12,6 +12,7 @@ import '../../features/onboarding/first_run.dart';
 import '../../features/auth/providers/auth_controller.dart';
 import '../../features/capture/data/inbox_repository.dart';
 import '../../features/subscription/data/subscription_repository.dart';
+import '../device/device_id.dart';
 import '../network/dio_client.dart';
 import '../router/routes.dart';
 import 'in_app_banner.dart';
@@ -116,12 +117,17 @@ class PushService {
 
   Future<void> _registerToken(WidgetRef ref, String token) async {
     try {
-      await ref
-          .read(dioProvider)
-          .post('/v1/devices', data: {
-        'token': token,
-        'platform': defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
-      });
+      final dio = ref.read(dioProvider);
+      // Optional: the push token still registers when the id cannot be read.
+      final deviceId = await DeviceId.read();
+      await dio.post(
+        '/v1/devices',
+        data: {
+          'token': token,
+          'platform': defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+          ...DeviceId.field(deviceId),
+        },
+      );
     } on DioException catch (e, s) {
       // No connection, or signed out when a token refresh fires (401): both
       // expected, and the next profile load registers again. Report the rest.
