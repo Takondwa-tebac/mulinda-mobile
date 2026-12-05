@@ -8,6 +8,7 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/semantic_colors.dart';
 import '../../auth/providers/auth_controller.dart';
+import '../../referral/data/referral_repository.dart';
 import '../data/subscription_models.dart';
 import '../data/subscription_repository.dart';
 import '../widgets/paywall_sheet.dart';
@@ -110,18 +111,20 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
             children: [
               _StatusCard(sub: sub, onSubscribe: () => showPaywall(context, surface: 'subscription_screen')),
               const TopUpCard(surface: 'subscription_screen', margin: EdgeInsets.only(top: AppSpacing.lg)),
-              const SizedBox(height: AppSpacing.lg),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  key: const ValueKey('subscription-invite'),
-                  leading: Icon(Icons.card_giftcard_outlined, color: context.semantic.brandInk),
-                  title: Text('referral.entryTitle'.tr()),
-                  subtitle: Text('referral.entrySub'.tr()),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push(Routes.referral),
+              if (ref.watch(referralEnabledProvider)) ...[
+                const SizedBox(height: AppSpacing.lg),
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const ValueKey('subscription-invite'),
+                    leading: Icon(Icons.card_giftcard_outlined, color: context.semantic.brandInk),
+                    title: Text('referral.entryTitle'.tr()),
+                    subtitle: Text('referral.entrySub'.tr()),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push(Routes.referral),
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 24),
               Text(
                 'subscription.invoices'.tr(),

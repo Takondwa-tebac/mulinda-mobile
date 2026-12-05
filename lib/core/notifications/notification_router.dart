@@ -90,6 +90,8 @@ NotificationDestination? _byTarget(String target, String? id, Map<String, dynami
     id == null ? Routes.adminAudit : '${Routes.adminAudit}?export=${Uri.encodeQueryComponent(id)}',
   ),
   'subscription' => const NotificationDestination(Routes.subscription),
+  // Invite pushes: a friend joined, a reward was paid or held.
+  'referral' => const NotificationDestination(Routes.referral),
   'insight' => NotificationDestination(id == null ? Routes.insights : Routes.notificationDetailFor(id)),
   'activity' => NotificationDestination(Routes.activity, tab: true, activityFilter: activityQueryFrom(data)),
   'add_transaction' => const NotificationDestination(Routes.addTransaction),

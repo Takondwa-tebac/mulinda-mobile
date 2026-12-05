@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/analytics/analytics.dart';
+import '../../core/device/device_id.dart';
 import '../../core/network/api_exception.dart';
 import '../auth/providers/auth_controller.dart';
 import 'checkout_flow.dart';
-import 'data/device_id.dart';
 import 'data/subscription_models.dart';
 import 'data/subscription_repository.dart';
 import 'screens/pass_confirmation_screen.dart';
@@ -76,7 +76,7 @@ enum TrialStartResult { started, unavailable, failed }
 /// signed-in user so premium features unlock straight away.
 Future<TrialStartResult> startFreeTrial(
   ProviderContainer container, {
-  Future<String?> Function() deviceId = TrialDeviceId.read,
+  Future<String?> Function() deviceId = DeviceId.read,
 }) async {
   try {
     await container.read(subscriptionRepositoryProvider).startTrial(deviceId: await deviceId());

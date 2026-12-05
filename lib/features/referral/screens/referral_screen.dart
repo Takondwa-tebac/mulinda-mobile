@@ -13,6 +13,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/semantic_colors.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/bottom_action_bar.dart';
+import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_retry.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/stat_card.dart';
@@ -45,11 +46,32 @@ class ReferralScreen extends ConsumerWidget {
           ),
           data: (info) => RefreshIndicator(
             onRefresh: () => ref.refresh(referralInfoProvider.future),
-            child: ReferralBody(info: info),
+            child: info.enabled ? ReferralBody(info: info) : const _Paused(),
           ),
         ),
-        bottomNavigationBar: info == null ? null : _InviteActions(info: info),
+        bottomNavigationBar: info == null || !info.enabled ? null : _InviteActions(info: info),
       ),
+    );
+  }
+}
+
+/// Invites switched off on the server (an old push can still open this screen).
+class _Paused extends StatelessWidget {
+  const _Paused();
+
+  @override
+  Widget build(BuildContext context) {
+    // Scrollable so pull-to-refresh still works.
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.screen),
+      children: [
+        EmptyState(
+          key: const ValueKey('referral-paused'),
+          icon: Icons.card_giftcard_outlined,
+          title: 'referral.pausedTitle'.tr(),
+          body: 'referral.pausedBody'.tr(),
+        ),
+      ],
     );
   }
 }
@@ -135,7 +157,11 @@ class ReferralBody extends StatelessWidget {
           key: const ValueKey('referral-how'),
           leading: Icon(Icons.card_giftcard_outlined, color: context.semantic.warning),
           label: 'referral.howRow'.tr(),
-          onTap: () => _showInfoSheet(context, title: 'referral.howSheetTitle'.tr(), body: _HowSteps(days: days)),
+          onTap: () => _showInfoSheet(
+            context,
+            title: 'referral.howSheetTitle'.tr(),
+            body: _HowSteps(info: info),
+          ),
         ),
       ],
     );
@@ -325,21 +351,36 @@ class _CopyRowState extends State<_CopyRow> {
   }
 }
 
-/// The three steps of "How rewards work".
+/// The steps of "How rewards work": share, they start tracking, what you
+/// get (and the bonus when they pay), what your friend gets, then the cap.
+/// Each number comes from the API; a step without its number is reworded or
+/// left out.
 class _HowSteps extends StatelessWidget {
-  const _HowSteps({required this.days});
+  const _HowSteps({required this.info});
 
-  final int? days;
+  final ReferralInfo info;
+
+  String _reward() {
+    final days = info.rewardDays;
+    final bonus = info.paidBonusDays;
+    if (days == null) return 'referral.step3NoDays'.tr();
+    if (bonus == null) return 'referral.step3'.tr(namedArgs: {'days': '$days'});
+    return 'referral.step3Bonus'.tr(namedArgs: {'days': '$days', 'bonus': '$bonus'});
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final total = info.friendTotalDays;
+    final max = info.maxRewards;
     final steps = [
       'referral.step1'.tr(),
       'referral.step2'.tr(),
-      days == null ? 'referral.step3NoDays'.tr() : 'referral.step3'.tr(namedArgs: {'days': '$days'}),
+      _reward(),
+      if (total != null) 'referral.stepFriend'.tr(namedArgs: {'total': '$total', 'trial': '${info.trialDays}'}),
     ];
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < steps.length; i++)
           Padding(
@@ -359,6 +400,12 @@ class _HowSteps extends StatelessWidget {
                 Expanded(child: Text(steps[i], style: _sheetBody(context))),
               ],
             ),
+          ),
+        if (max != null)
+          Text(
+            'referral.capNote'.tr(namedArgs: {'max': '$max'}),
+            key: const ValueKey('referral-cap-note'),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
           ),
       ],
     );
